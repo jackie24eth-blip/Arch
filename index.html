@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SKYPORT 2049 · 360° 全景交互探索</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Fullscreen WebGL 360° Canvas -->
+    <canvas id="pano-canvas"></canvas>
+
+    <!-- 3D Projected Hotspots Layer -->
+    <div id="hotspot-layer" aria-label="360° Interactive Landmarks"></div>
+
+    <!-- Custom Pin Placement Crosshair Hint -->
+    <div id="pin-mode-banner" class="hidden">
+      <span class="pulse-dot"></span>
+      <span data-i18n="pinBannerText">标记模式已开启：点击画面中任意位置放置你的专属标记</span>
+      <button id="cancel-pin-mode" class="chip-btn" data-i18n="exitPinMode">退出标记</button>
+    </div>
+
+    <!-- Top HUD: Brand, Compass & Discovery Progress -->
+    <header id="top-hud" class="hud-element">
+      <div class="brand-cluster">
+        <div class="brand-badge">360°</div>
+        <div>
+          <h1 class="brand-title">SKYPORT 2049</h1>
+          <p class="brand-sub" data-i18n="brandSub">黄昏云港 · 全景交互空间</p>
+        </div>
+      </div>
+
+      <!-- Dynamic 360° Compass -->
+      <div class="compass-shell" data-i18n-title="compassTitle" title="点击或拖动画面改变朝向">
+        <div class="compass-track" id="compass-track"></div>
+        <div class="compass-center-mark"></div>
+        <div class="compass-readout">
+          <span id="heading-deg">000°</span>
+          <span id="heading-dir">N</span>
+          <span class="sep">·</span>
+          <span id="pitch-deg">+00°</span>
+        </div>
+      </div>
+
+      <!-- Discovery Progress & Quick Actions -->
+      <div class="status-cluster">
+        <button id="btn-scan" class="hud-btn accent" data-i18n-title="scanTitle" title="发射全景空间扫描波 (快捷键 Space)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2a10 10 0 0 1 10 10"></path>
+            <path d="M12 6a6 6 0 0 1 6 6"></path>
+          </svg>
+          <span data-i18n="scanBtn">空间扫描</span>
+        </button>
+
+        <div class="progress-pill" id="progress-pill" data-i18n-title="progressTitle" title="已发现的地标数量">
+          <span class="progress-label" data-i18n="progressLabel">探索进度</span>
+          <span class="progress-value"><strong id="discovered-count">0</strong>/<span id="total-count">8</span></span>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
+
+        <button id="btn-lang" class="lang-btn" data-i18n-title="langTitle" title="切换中英文 / Switch Language">
+          <span class="lang-opt active" data-lang-opt="zh">中</span>
+          <span class="lang-sep">/</span>
+          <span class="lang-opt" data-lang-opt="en">EN</span>
+        </button>
+
+        <button id="btn-audio" class="icon-btn" data-i18n-title="audioTitle" title="切换环境音效">
+          <svg id="icon-audio-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+          <svg id="icon-audio-on" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+        </button>
+
+        <button id="btn-cinema" class="icon-btn" data-i18n-title="cinemaTitle" title="纯净沉浸模式 (快捷键 H)">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Cinema Mode Floating Exit Button -->
+    <button id="exit-cinema-btn" class="hidden" data-i18n="exitCinema">退出沉浸模式 (H)</button>
+
+    <!-- Right Slide-in Landmark Inspector Panel -->
+    <aside id="info-drawer" class="hud-element closed" aria-hidden="true">
+      <div class="drawer-header">
+        <span class="drawer-tag" id="drawer-category">LANDMARK</span>
+        <button id="close-drawer" class="icon-btn small" aria-label="Close">✕</button>
+      </div>
+      <h2 id="drawer-title">地标名称</h2>
+      <p id="drawer-subtitle" class="drawer-subtitle"></p>
+      <p id="drawer-desc" class="drawer-desc"></p>
+
+      <div class="telemetry-grid" id="drawer-metrics"></div>
+
+      <div class="drawer-actions">
+        <button id="btn-prev-landmark" class="hud-btn secondary" data-i18n="prevLandmark">← 上一个</button>
+        <button id="btn-next-landmark" class="hud-btn accent" data-i18n="nextLandmark">下一个地标 →</button>
+      </div>
+
+      <div id="custom-pin-actions" class="drawer-actions hidden">
+        <button id="btn-delete-pin" class="hud-btn danger" data-i18n="deletePin">删除此自定义标记</button>
+      </div>
+    </aside>
+
+    <!-- Left Quick Landmark Directory (Collapsible) -->
+    <aside id="directory-panel" class="hud-element collapsed">
+      <button id="toggle-directory" class="directory-toggle">
+        <span data-i18n="directoryTitle">地标索引</span>
+        <span class="chevron">▸</span>
+      </button>
+      <div class="directory-list" id="directory-list"></div>
+    </aside>
+
+    <!-- Bottom Left: Interactive 360° Panorama Minimap -->
+    <div id="minimap-widget" class="hud-element">
+      <div class="minimap-header">
+        <span data-i18n="minimapTitle">全景雷达图</span>
+        <span class="minimap-hint" id="tex-res-badge">4096×2048 4K+</span>
+      </div>
+      <div class="minimap-canvas-wrap" id="minimap-wrap">
+        <img id="minimap-img" src="panorama.jpg?v=4k" alt="360 Panorama Minimap" draggable="false" />
+        <canvas id="minimap-overlay"></canvas>
+      </div>
+    </div>
+
+    <!-- Bottom Center: Main Control Dock -->
+    <nav id="control-dock" class="hud-element">
+      <div class="dock-group">
+        <button id="btn-mode-normal" class="dock-btn active" data-i18n-title="modeNormalTitle" title="标准 360° 第一人称视角">
+          <span data-i18n="modeNormal">360° 环视</span>
+        </button>
+        <button id="btn-mode-planet" class="dock-btn" data-i18n-title="modePlanetTitle" title="小行星球面投影视角">
+          <span data-i18n="modePlanet">小行星</span>
+        </button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group">
+        <button id="btn-autorotate" class="dock-btn" data-i18n-title="autoRotateTitle" title="开启/暂停自动巡航 (快捷键 R)">
+          <span data-i18n="autoRotate">自动巡航</span>
+        </button>
+        <button id="btn-tour" class="dock-btn" data-i18n-title="tourTitle" title="开启地标自动导览">
+          <span data-i18n="guidedTour">导览漫游</span>
+        </button>
+        <button id="btn-hotspots" class="dock-btn active" data-i18n-title="hotspotsTitle" title="显示/隐藏地标锚点">
+          <span data-i18n="hotspots">地标</span>
+        </button>
+        <button id="btn-add-pin" class="dock-btn" data-i18n-title="addPinTitle" title="在全景中放置自定义标记">
+          <span data-i18n="addPin">+ 标记</span>
+        </button>
+        <button id="btn-load-hd" class="dock-btn hd-btn" data-i18n-title="loadHdTitle" title="导入本地 4K/8K 原图无损渲染（也可直接拖入画面）">
+          <span data-i18n="loadHd">高清原图</span>
+        </button>
+        <input id="hd-file-input" type="file" accept="image/*" class="hidden" />
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group shader-group" data-i18n-title="filterGroupTitle" title="切换视觉滤镜">
+        <button class="dock-btn filter-btn active" data-filter="0" data-i18n="filterDusk">黄昏原色</button>
+        <button class="dock-btn filter-btn" data-filter="1" data-i18n="filterCyber">赛博霓虹</button>
+        <button class="dock-btn filter-btn" data-filter="2" data-i18n="filterThermal">热感扫描</button>
+        <button class="dock-btn filter-btn" data-filter="3" data-i18n="filterBlueprint">建筑蓝图</button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="dock-group">
+        <button id="btn-zoom-in" class="dock-btn icon-only" data-i18n-title="zoomInTitle" title="拉近视野 (+)">+</button>
+        <button id="btn-zoom-out" class="dock-btn icon-only" data-i18n-title="zoomOutTitle" title="拉远视野 (-)">−</button>
+        <button id="btn-reset" class="dock-btn icon-only" data-i18n-title="resetTitle" title="重置视角">⟲</button>
+        <button id="btn-fullscreen" class="dock-btn icon-only" data-i18n-title="fullscreenTitle" title="全屏探索">⛶</button>
+      </div>
+    </nav>
+
+    <!-- Custom Pin Creation Modal -->
+    <div id="pin-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3 data-i18n="pinModalTitle">添加全景自定义标记</h3>
+        <p class="modal-coords" id="pin-modal-coords">方位 0° · 仰角 0°</p>
+        <label class="field-label">
+          <span data-i18n="pinTitleLabel">标题</span>
+          <input id="pin-title-input" type="text" maxlength="32" data-i18n-placeholder="pinTitlePlaceholder" placeholder="例如：落日航道 / 绝佳机位" />
+        </label>
+        <label class="field-label">
+          <span data-i18n="pinDescLabel">备注内容</span>
+          <textarea id="pin-desc-input" rows="3" maxlength="200" data-i18n-placeholder="pinDescPlaceholder" placeholder="记录你在这里发现的细节..."></textarea>
+        </label>
+        <div class="modal-actions">
+          <button id="pin-cancel-btn" class="hud-btn secondary" data-i18n="cancel">取消</button>
+          <button id="pin-save-btn" class="hud-btn accent" data-i18n="savePin">保存标记</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Onboarding Gesture Hint (fades out after first interaction) -->
+    <div id="onboarding-hint">
+      <div class="hint-pill">
+        <span data-i18n="hintDrag">🖱️ 拖拽 360° 环视</span>
+        <span>·</span>
+        <span data-i18n="hintZoom">🔍 滚轮缩放</span>
+        <span>·</span>
+        <span data-i18n="hintKeys">⌨️ WASD / 方向键漫游</span>
+        <span>·</span>
+        <span data-i18n="hintClick">✨ 点击光点探索地标</span>
+      </div>
+    </div>
+
+    <!-- Drag & Drop HD Panorama Overlay -->
+    <div id="drop-overlay" class="drop-overlay hidden">
+      <div class="drop-card">
+        <div class="drop-icon">🖼️</div>
+        <h3 data-i18n="dropTitle">松开以加载无损高清 360° 全景原图</h3>
+        <p data-i18n="dropSub">支持 4K / 8K / 16K 全景 JPG、PNG、WebP，全程本地加载零压缩</p>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="audio.js"></script>
+  <script src="viewer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
